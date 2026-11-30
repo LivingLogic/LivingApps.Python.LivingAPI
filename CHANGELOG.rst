@@ -1,3 +1,12 @@
+0.70.0 (2026-11-30)
+-------------------
+
+*	``Control.in_structured_search`` is a boolean now (it was an enum with the
+	values ``None``, ``"simple"`` and ``"extended"``). The attribute is only
+	used by the data management now, which doesn't distinguish between the two
+	kinds of search fields. The enum ``Control.InStructuredSearch`` is gone.
+
+
 0.69.0 (2026-11-26)
 -------------------
 
