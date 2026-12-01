@@ -218,7 +218,9 @@ class JavaDB(LocalTemplateHandler):
 		currentdir = pathlib.Path.cwd()
 		try:
 			os.chdir(pathlib.Path.home() / "checkouts/LivingApps/Java.LivingAPI")
-			result = subprocess.run("gradle -q --console=plain execute", input=dump, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True)
+			# Use the Gradle wrapper of the project: a globally installed Gradle
+			# might be too old for the build file or the JDK
+			result = subprocess.run("./gradlew -q --console=plain execute", input=dump, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True)
 		finally:
 			os.chdir(currentdir)
 		print(f"\tReturn code is {result.returncode}")

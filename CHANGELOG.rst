@@ -1,3 +1,36 @@
+0.71.0 (2026-12-01)
+-------------------
+
+*	Controls can have parameters now. :class:`Control` has the new attributes
+	``ownparams`` (the parameters of the control that apply to all users),
+	``userparams`` (those that are specific to the current user) and
+	``params``, which searches a parameter first in ``userparams``, then in
+	``ownparams`` and then in the ``params`` of the app of the control.
+	``control.p_...`` and ``control.pv_...`` return a parameter and its value
+	from ``params``, ``control.add_param()`` creates a parameter of the control
+	and ``control.pv_... = value`` sets one. The parameters are loaded from the
+	database on first access. :class:`AppParameter` has the new attribute
+	``control`` (the control that owns the parameter, ``None`` for all other
+	parameters). For the rules see :attr:`Control.params`.
+
+*	Creating a parameter with the type given as a string (e.g.
+	``app.add_param("foo", type="string", value="bar")``) now converts the type
+	to :class:`AppParameter.Type`. Before the type stayed a string, so saving
+	such a parameter via the :class:`DBHandler` failed.
+
+*	``ownparams`` and ``userparams`` of a :class:`Control` are part of the
+	UL4ON dump (after the translations, i.e. before the attributes of the
+	subclasses); the database always dumps ``None`` for them. Since this shifts
+	the attributes of the subclasses, it requires a database that dumps these
+	fields (version 144).
+
+*	The value of an app parameter of type ``control`` is now stored in the
+	database column ``appparameter.ctl_id_value`` (``ctl_id`` is the control
+	that owns a parameter now): saving such a parameter passes the value as
+	``p_ctl_id_value``, and vSQL expressions that use the value of such a
+	parameter reference the new column.
+
+
 0.70.0 (2026-11-30)
 -------------------
 
