@@ -249,8 +249,8 @@ def error_attribute_wrong_type(instance: Any, name: str, value: Any, allowed_typ
 	return f"Value for attribute {name!r} of {misc.format_class(instance)!r} object must be {allowed_types}, but is {format_class(type(value))}."
 
 
-def error_userparameter_app_only() -> str:
-	return "User specific parameters are only supported for apps."
+def error_userparameter_owner() -> str:
+	return "User specific parameters are only supported for apps and controls."
 
 
 def error_userparameter_no_user() -> str:
@@ -261,12 +261,14 @@ def error_userparameter_wrong_user(user: User) -> str:
 	return f"A user specific parameter can only be created for the current user, not for {user!r}."
 
 
-def error_userparameter_not_allowed(app: App, identifier: str) -> str:
-	return f"Parameter {identifier!r} of app {app.id!r} can't be overridden by users."
+def error_userparameter_not_allowed(owner: App | Control, identifier: str) -> str:
+	kind = "control" if isinstance(owner, Control) else "app"
+	return f"Parameter {identifier!r} of {kind} {owner.id!r} can't be overridden by users."
 
 
-def error_userparameter_wrong_type(app: App, identifier: str, expected: AppParameter.Type, got: AppParameter.Type) -> str:
-	return f"User specific parameter {identifier!r} of app {app.id!r} must be of type {expected.value!r}, not {got.value if got is not None else None!r}."
+def error_userparameter_wrong_type(owner: App | Control, identifier: str, expected: AppParameter.Type, got: AppParameter.Type) -> str:
+	kind = "control" if isinstance(owner, Control) else "app"
+	return f"User specific parameter {identifier!r} of {kind} {owner.id!r} must be of type {expected.value!r}, not {got.value if got is not None else None!r}."
 
 
 def error_userattachment_no_user() -> str:
@@ -6125,6 +6127,44 @@ class Control(CustomAttributes, WithTranslations):
 		The translations of the multilingual attributes of this control (one
 		attribute per language).
 
+	.. attribute:: ownparams
+		:type: dict[str, AppParameter]
+
+		The parameters of this control that apply to all users. The database
+		never puts them into the UL4ON dump of a control, so they are loaded
+		from the database on first access.
+
+	.. attribute:: userparams
+		:type: dict[str, AppParameter]
+
+		The parameters of this control that are specific to the current user
+		(empty if there is no current user). They are loaded on first access
+		like :attr:`ownparams`.
+
+	.. attribute:: params
+		:type: dict[str, AppParameter]
+
+		The parameters that apply to this control. A parameter is searched in
+		the following order:
+
+		1.	:attr:`userparams`;
+		2.	:attr:`ownparams`;
+		3.	the parameters of the app of this control (in the order documented
+			in :attr:`App.params`, i.e. again starting with those that are
+			specific to the current user).
+
+		``control.p_foo`` is the parameter ``foo`` from :attr:`params` and
+		``control.pv_foo`` its value. Setting ``control.pv_foo`` always sets
+		the parameter in :attr:`ownparams` (and creates it if the control
+		doesn't have it).
+
+		Whether users may have their own version of a parameter of a control is
+		specified by :attr:`AppParameter.user_override` of the parameter in
+		:attr:`ownparams`. If that is :const:`None` or the control doesn't have
+		this parameter, the rule of the app applies (see :attr:`App.params`).
+		The type of the user specific version must be that of the parameter it
+		replaces.
+
 	.. attribute:: priority
 		:type: bool
 
@@ -6268,7 +6308,7 @@ class Control(CustomAttributes, WithTranslations):
 
 	_type = None
 	_subtype = None
-	ul4_attrs = CustomAttributes.ul4_attrs.union(WithTranslations.ul4_attrs, {"id", "identifier", "type", "subtype", "fulltype", "app", "label", "description", "priority", "in_list", "in_mobile_list", "in_fulltext_search", "in_structured_search", "in_expert_search", "in_text", "in_sum", "required", "order", "default", "top", "left", "width", "height", "liveupdate", "tabindex", "base_mode", "mode", "labelpos", "labelwidth", "autoalign", "in_active_view", "is_focused", "ininsertprocedure", "inupdateprocedure", "save"})
+	ul4_attrs = CustomAttributes.ul4_attrs.union(WithTranslations.ul4_attrs, {"id", "identifier", "type", "subtype", "fulltype", "app", "label", "description", "priority", "in_list", "in_mobile_list", "in_fulltext_search", "in_structured_search", "in_expert_search", "in_text", "in_sum", "required", "order", "default", "top", "left", "width", "height", "liveupdate", "tabindex", "base_mode", "mode", "labelpos", "labelwidth", "autoalign", "in_active_view", "is_focused", "ininsertprocedure", "inupdateprocedure", "save", "ownparams", "userparams", "params", "add_param"})
 	ul4_type = ul4c.Type("la", "Control", "Metainformation about a field in a LivingApps application")
 
 	class Mode(misc.Enum):
@@ -6309,6 +6349,9 @@ class Control(CustomAttributes, WithTranslations):
 	ininsertprocedure = BoolAttr(get=True, set=True, ul4get=True, ul4onget=True, ul4onset=True)
 	inupdateprocedure = BoolAttr(get=True, set=True, ul4get=True, ul4onget=True, ul4onset=True)
 	translations = Attr(Translations, get="", ul4get="_translations_get", ul4onget="", ul4onset="", ul4ondefault="")
+	ownparams = AttrDictAttr(get="", set="", ul4get="_ownparams_get", ul4onget="", ul4onset="")
+	userparams = AttrDictAttr(get="", set="", ul4get="_userparams_get", ul4onget="", ul4onset="")
+	params = AttrDictAttr(get="", ul4get="_params_get")
 	top = Attr(int, get="", ul4get="_top_get")
 	left = Attr(int, get="", ul4get="_left_get")
 	width = Attr(int, get="", ul4get="_width_get")
@@ -6335,11 +6378,184 @@ class Control(CustomAttributes, WithTranslations):
 		self.__dict__["required"] = None
 		self.__dict__["required_in_view"] = None
 		self.order = order
+		self._ownparams = None
+		self._userparams = None
 		self._mode = None
 		self._vsqlfield = None
 
 	def _gethandler(self) -> Handler:
 		return self.app._gethandler()
+
+	def _ownparams_get(self) -> dict[str, MutableAppParameter]:
+		params = self._ownparams
+		if params is None:
+			if self.id is not None and self.globals is not None:
+				params = self._gethandler().control_params_incremental_data(self)
+			params = attrdict(params or {})
+			self._ownparams = params
+		return params
+
+	def _ownparams_set(self, value):
+		self._ownparams = value
+
+	def _ownparams_ul4onget(self):
+		# Bypass the logic that fetches the parameters from the database
+		return self._ownparams
+
+	def _ownparams_ul4onset(self, value):
+		if value is not None:
+			self._ownparams = attrdict(value)
+
+	def _userparams_get(self) -> dict[str, MutableAppParameter]:
+		params = self._userparams
+		if params is None:
+			if self.id is not None and self.globals is not None and self.globals.user is not None:
+				params = self._gethandler().control_userparams_incremental_data(self)
+			params = attrdict(params or {})
+			self._userparams = params
+		return params
+
+	def _userparams_set(self, value):
+		self._userparams = value
+
+	def _userparams_ul4onget(self):
+		# Bypass the logic that fetches the parameters from the database
+		return self._userparams
+
+	def _userparams_ul4onset(self, value):
+		if value is not None:
+			self._userparams = attrdict(value)
+
+	def _params_candidates(self):
+		# For the order see the documentation of :attr:`params`
+		yield self.userparams
+		yield self.ownparams
+		yield from self.app._params_candidates()
+
+	def _base_params_candidates(self):
+		yield self.ownparams
+		yield from self.app._base_params_candidates()
+
+	def _param(self, identifier: str) -> AppParameter | None:
+		for params in self._params_candidates():
+			if identifier in params:
+				return params[identifier]
+		return None
+
+	def _params_get(self):
+		return collections.ChainMap(*self._params_candidates())
+
+	def add_param(self, identifier, *, type=None, description=None, value=None, user=None):
+		"""
+		Create a new parameter for this control (it must be saved afterwards).
+
+		If ``user`` is not :const:`None` (it must be the current user then) the
+		parameter is specific to this user (see :attr:`params`).
+		"""
+
+		if user is not None:
+			self.app._check_user_param_user(user)
+		param = MutableAppParameter(owner=self, type=type, identifier=identifier, description=description, value=value, user=user)
+		(self.userparams if user is not None else self.ownparams)[identifier] = param
+		return param
+
+	def _remove_param(self, param):
+		# Called when the top level parameter ``param`` has been deleted
+		identifier = param.full_identifier
+		for params in (self._userparams, self._ownparams):
+			if params is not None and params.get(identifier) is param:
+				del params[identifier]
+
+	def _user_override(self, identifier: str) -> bool:
+		"""
+		Return whether users may have their own version of the parameter ``identifier``.
+
+		For the rule see :attr:`params`.
+		"""
+
+		param = self.ownparams.get(identifier)
+		if param is not None and param.user_override is not None:
+			return param.user_override
+		return self.app._user_override(identifier)
+
+	def _check_user_param(self, param):
+		"""
+		Check that ``param`` may be saved as a user specific parameter of this control.
+
+		Raises a :exc:`UserParameterError` if this is not the case. For the
+		rules see :attr:`params`.
+		"""
+
+		self.app._check_user_param_user(param.user)
+
+		# Child parameters belong to their parent, which has been checked when it was saved
+		if param.parent is not None:
+			return
+
+		identifier = param.full_identifier
+		if not self._user_override(identifier):
+			raise UserParameterError(error_userparameter_not_allowed(self, identifier))
+
+		for params in self._base_params_candidates():
+			if identifier in params:
+				if params[identifier].type is not param.type:
+					raise UserParameterError(error_userparameter_wrong_type(self, identifier, params[identifier].type, param.type))
+				break
+
+	def __getattr__(self, name: str) -> Any:
+		if name.startswith("p_"):
+			param = self._param(name[2:])
+			if param is not None:
+				return param
+		elif name.startswith("pv_"):
+			param = self._param(name[3:])
+			if param is not None:
+				return param.value
+		return super().__getattr__(name)
+
+	def __setattr__(self, name: str, value: Any) -> None:
+		if name.startswith("pv_"):
+			identifier = name[3:]
+			# This always sets the parameter of the control itself (for all users),
+			# even if the current value is an inherited or a user specific one
+			ownparams = self.ownparams
+			if identifier in ownparams:
+				ownparams[identifier].value = value
+			else:
+				self.add_param(identifier, value=value)
+			return
+		super().__setattr__(name, value)
+
+	def __dir__(self) -> set[str]:
+		"""
+		Make keys completeable in IPython.
+		"""
+
+		attrs = super().__dir__()
+		for identifier in self.params:
+			attrs.add(f"p_{identifier}")
+			attrs.add(f"pv_{identifier}")
+		return attrs
+
+	def ul4_hasattr(self, name: str) -> bool:
+		if name.startswith("p_"):
+			return name[2:] in self.params
+		elif name.startswith("pv_"):
+			return name[3:] in self.params
+		else:
+			return super().ul4_hasattr(name)
+
+	def ul4_getattr(self, name: str) -> Any:
+		if name.startswith(("p_", "pv_")):
+			return getattr(self, name)
+		else:
+			return super().ul4_getattr(name)
+
+	def ul4_setattr(self, name: str, value: Any) -> None:
+		if name.startswith("pv_"):
+			setattr(self, name, value)
+		else:
+			super().ul4_setattr(name, value)
 
 	@property
 	def globals(self) -> Globals | None:
@@ -11707,9 +11923,9 @@ class AppParameter(CustomAttributes):
 		Unique database id.
 
 	.. attribute:: owner
-		:type: App | AppGroup
+		:type: App | AppGroup | Control
 
-		The app or app group this parameter belong to.
+		The app, app group or control this parameter belong to.
 
 	.. attribute:: app
 		:type: App | None
@@ -11720,6 +11936,11 @@ class AppParameter(CustomAttributes):
 		:type: AppGroup | None
 
 		The app group this parameter belong to (if it belongs to app group else ``None``).
+
+	.. attribute:: control
+		:type: Control | None
+
+		The control this parameter belong to (if it belongs to a control else ``None``).
 
 	.. attribute:: parent
 		:type: AppParameter | None
@@ -11796,7 +12017,7 @@ class AppParameter(CustomAttributes):
 		all users.
 	"""
 
-	ul4_attrs = CustomAttributes.ul4_attrs.union({"id", "app", "appgroup", "parent", "type", "order", "identifier", "description", "value", "createdat", "createdby", "updatedat", "updatedby", "user_override", "user", "state"})
+	ul4_attrs = CustomAttributes.ul4_attrs.union({"id", "owner", "app", "appgroup", "control", "parent", "type", "order", "identifier", "description", "value", "createdat", "createdby", "updatedat", "updatedby", "user_override", "user", "state"})
 	ul4_type = ul4c.Type("la", "AppParameter", "A parameter of a LivingApps application, app group or library")
 
 	class Type(misc.Enum):
@@ -11843,7 +12064,7 @@ class AppParameter(CustomAttributes):
 		DICT = "dict"
 
 	id = Attr(str, get=True, set=True, repr=True, ul4get=True)
-	owner = Attr(App | AppGroup, get=True, set=True, ul4get=True, ul4onget=True, ul4onset=True)
+	owner = Attr(App | AppGroup | Control, get=True, set=True, ul4get=True, ul4onget=True, ul4onset=True)
 	parent = Attr(lambda: AppParameter, get=True, set=True, ul4get=True, ul4onget=True, ul4onset=True)
 	type = EnumAttr(Type, get=True, repr=True, ul4get=True, ul4onget=True, ul4onset=True)
 	order = Attr(int, get=True, set=True, repr=True, ul4get=True, ul4onget=True, ul4onset=True)
@@ -11895,6 +12116,10 @@ class AppParameter(CustomAttributes):
 	@property
 	def appgroup(self) -> AppGroup | None:
 		return self.owner if isinstance(self.owner, AppGroup) else None
+
+	@property
+	def control(self) -> Control | None:
+		return self.owner if isinstance(self.owner, Control) else None
 
 	@property
 	def full_identifier(self):
@@ -11953,7 +12178,7 @@ class AppParameter(CustomAttributes):
 			refgroup = self.value.vsqlgroup_app if isinstance(self.value, App) else App.vsqlgroup_app_common()
 			group.add_field("value", vsql.DataType.STR, "{a}.tpl_id_value", "{m}.tpl_id_value = {d}.tpl_id(+)", refgroup)
 		elif type is AppParameter.Type.CONTROL:
-			group.add_field("value", vsql.DataType.STR, "{a}.ctl_id")
+			group.add_field("value", vsql.DataType.STR, "{a}.ctl_id_value")
 		return group
 
 	@property
@@ -11984,7 +12209,12 @@ class AppParameter(CustomAttributes):
 		globals = self.globals
 		handler = globals._gethandler()
 
-		app = self.app if self.app is not None else globals.app
+		if self.app is not None:
+			app = self.app
+		elif self.control is not None:
+			app = self.control.app
+		else:
+			app = globals.app
 		yield handler.fetch_internaltemplates(app.id, f"parameter_{self.type.value}_instance", None)
 		yield handler.fetch_internaltemplates(app.id, "parameter_instance", None)
 		yield globals.library_templates(f"parameter_{self.type.value}_instance")
@@ -12052,9 +12282,11 @@ class MutableAppParameter(AppParameter):
 		return self._state_get().name
 
 	def _type_set(self, type):
+		# Convert first: the constructor of the base class stores the type as it
+		# is, so for a string the comparison would find "no change"
+		if isinstance(type, str):
+			type = self.Type(type)
 		if self.__dict__.get("type", None) is not type:
-			if isinstance(type, str):
-				type = self.Type(type)
 			self.__dict__["type"] = type
 			self._dirty = True
 			if self.value is not None:
@@ -12199,15 +12431,16 @@ class MutableAppParameter(AppParameter):
 		parameter itself, not its children: each child must be saved on its own
 		(after its parent has been saved).
 
-		A user specific parameter (see :attr:`App.params`) can only be saved if
-		the app allows that.
+		A user specific parameter (see :attr:`App.params` and
+		:attr:`Control.params`) can only be saved if the app or control allows
+		that.
 		"""
 
 		if self.user is not None:
-			app = self.app
-			if app is None:
-				raise UserParameterError(error_userparameter_app_only())
-			app._check_user_param(self)
+			owner = self.owner
+			if not isinstance(owner, (App, Control)):
+				raise UserParameterError(error_userparameter_owner())
+			owner._check_user_param(self)
 		handler = self._gethandler()
 		handler.save_parameter(self)
 		if sync:

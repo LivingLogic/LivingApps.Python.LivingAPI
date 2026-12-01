@@ -139,6 +139,12 @@ class Handler:
 	def app_userparams_incremental_data(self, app):
 		return None
 
+	def control_params_incremental_data(self, control):
+		return None
+
+	def control_userparams_incremental_data(self, control):
+		return None
+
 	def appgroup_params_incremental_data(self, appgroup):
 		return None
 
@@ -1155,6 +1161,18 @@ class DBHandler(Handler):
 			t"livingapi_pkg.app_userparams_inc_ful4on({app.id})",
 		)
 
+	def control_params_incremental_data(self, control):
+		return self._execute_incremental_ul4on_call(
+			control.globals,
+			t"livingapi_pkg.control_params_inc_ful4on({control.id})",
+		)
+
+	def control_userparams_incremental_data(self, control):
+		return self._execute_incremental_ul4on_call(
+			control.globals,
+			t"livingapi_pkg.control_userparams_inc_ful4on({control.id})",
+		)
+
 	def appgroup_params_incremental_data(self, appgroup):
 		return self._execute_incremental_ul4on_call(
 			appgroup.globals,
@@ -1559,7 +1577,7 @@ class DBHandler(Handler):
 			p_ap_value_other = None
 			p_upl_id = None
 			p_tpl_uuid_value = None
-			p_ctl_id = None
+			p_ctl_id_value = None
 
 			if parameter.value is not None:
 				if parameter.type is parameter.Type.BOOL:
@@ -1594,7 +1612,7 @@ class DBHandler(Handler):
 				elif parameter.type is parameter.Type.APP:
 					p_tpl_uuid_value = parameter.value.id
 				elif parameter.type is parameter.Type.CONTROL:
-					p_ctl_id = parameter.value.id
+					p_ctl_id_value = parameter.value.id
 
 			try:
 				result = self.proc_appparameter_save(
@@ -1607,6 +1625,7 @@ class DBHandler(Handler):
 					p_ag_id=parameter.appgroup.id if parameter.appgroup is not None else None,
 					p_vt_id=None,
 					p_et_id=None,
+					p_ctl_id=parameter.control.id if parameter.control is not None else None,
 					p_ap_id_super=parameter.parent.id if parameter.parent is not None else None,
 					p_ap_order=parameter.order,
 					p_ap_identifier=parameter.identifier,
@@ -1621,7 +1640,7 @@ class DBHandler(Handler):
 					p_ap_value_other=p_ap_value_other,
 					p_upl_id=p_upl_id,
 					p_tpl_uuid_value=p_tpl_uuid_value,
-					p_ctl_id=p_ctl_id,
+					p_ctl_id_value=p_ctl_id_value,
 					p_ide_id=parameter.user.id if parameter.user is not None else None,
 					p_ap_useroverride=None if parameter.user_override is None else int(parameter.user_override),
 				)
@@ -1664,6 +1683,8 @@ class DBHandler(Handler):
 					parameter.parent.value.remove(parameter)
 			elif parameter.app is not None:
 				parameter.app._remove_param(parameter)
+			elif parameter.control is not None:
+				parameter.control._remove_param(parameter)
 			parameter._deleted = True
 
 	def parameter_sync_data(self, ap_id):

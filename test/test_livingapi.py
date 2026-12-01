@@ -698,6 +698,143 @@ def test_app_parameters_user_specific(handler):
 		assert lines(output) == lines(expected)
 
 
+def test_control_parameters(handler):
+	"""
+	Check parameters of controls.
+
+	A parameter of a control replaces the parameter of the app for this
+	control (see :attr:`ll.la.Control.params`). The parameters of a control
+	are always loaded on demand.
+
+	Note that this will not work via ``PythonHTTP``.
+	"""
+
+	if not isinstance(handler, PythonHTTP):
+		vt = handler.make_viewtemplate(
+			identifier="test_livingapi_control_parameters_create",
+			source="""
+				<?code c = app.c_firstname?>
+				<?for p in [c.ownparams.get("test_control_param", None), app.ownparams.get("test_control_param", None)]?>
+					<?if p is not None?>
+						<?code p.delete()?>
+					<?end if?>
+				<?end for?>
+				<?print "test_control_param" in c.params?>
+				<?code a = app.add_param("test_control_param", type="string", value="app")?>
+				<?code a.save()?>
+				<?print c.pv_test_control_param?>
+				<?print c.p_test_control_param.owner is app?>
+				<?code p = c.add_param("test_control_param", type="string", description="desc", value="control")?>
+				<?code p.save()?>
+				<?print c.pv_test_control_param?>
+				<?print p.owner is c?>
+				<?print p.control is c?>
+				<?print p.app is None?>
+				<?print app.pv_test_control_param?>
+				<?print app.c_lastname.pv_test_control_param?>
+			""",
+		)
+
+		output = handler.renders(person_app_id(), template=vt.identifier)
+		expected = """
+			False
+			app
+			True
+			control
+			True
+			True
+			True
+			app
+			app
+		"""
+		assert lines(output) == lines(expected)
+
+		vt = handler.make_viewtemplate(
+			identifier="test_livingapi_control_parameters_load",
+			source="""
+				<?code c = app.c_firstname?>
+				<?code p = c.p_test_control_param?>
+				<?print p.value?>
+				<?print p.description?>
+				<?print p.type?>
+				<?print p.owner is c?>
+				<?code c.pv_test_control_param = "changed"?>
+				<?code p.save()?>
+				<?print c.ownparams.test_control_param.value?>
+				<?print app.pv_test_control_param?>
+				<?code p.delete()?>
+				<?print c.pv_test_control_param?>
+				<?print "test_control_param" in c.ownparams?>
+				<?code app.ownparams.test_control_param.delete()?>
+				<?print "test_control_param" in c.params?>
+			""",
+		)
+
+		output = handler.renders(person_app_id(), template=vt.identifier)
+		expected = """
+			control
+			desc
+			string
+			True
+			changed
+			app
+			app
+			False
+			False
+		"""
+		assert lines(output) == lines(expected)
+
+
+def test_control_parameters_user_specific(handler):
+	"""
+	Check user specific versions of parameters of controls.
+
+	For the rules see :attr:`ll.la.Control.params`.
+
+	Note that this will not work via ``PythonHTTP``.
+	"""
+
+	if not isinstance(handler, PythonHTTP):
+		vt = handler.make_viewtemplate(
+			identifier="test_livingapi_control_parameters_user_specific",
+			source="""
+				<?code c = app.c_firstname?>
+				<?for params in [c.userparams, c.ownparams]?>
+					<?code p = params.get("test_control_user_specific", None)?>
+					<?if p is not None?>
+						<?code p.delete()?>
+					<?end if?>
+				<?end for?>
+				<?code p = c.add_param("test_control_user_specific", type="string", value="all")?>
+				<?code p.user_override = True?>
+				<?code p.save()?>
+				<?code u = c.add_param("test_control_user_specific", type="string", value="user", user=globals.user)?>
+				<?code u.save()?>
+				<?print c.pv_test_control_user_specific?>
+				<?print c.ownparams.test_control_user_specific.value?>
+				<?print c.userparams.test_control_user_specific.value?>
+				<?print c.p_test_control_user_specific.user is globals.user?>
+				<?print c.p_test_control_user_specific.control is c?>
+				<?code u.delete()?>
+				<?print c.pv_test_control_user_specific?>
+				<?code p.delete()?>
+				<?print "test_control_user_specific" in c.params?>
+			""",
+		)
+
+		output = handler.renders(person_app_id(), template=vt.identifier)
+		expected = """
+			user
+			all
+			user
+			True
+			True
+			all
+			False
+		"""
+		assert lines(output) == lines(expected)
+
+
 def test_user_attachments(handler):
 	"""
 	Check attachments of the current user.
