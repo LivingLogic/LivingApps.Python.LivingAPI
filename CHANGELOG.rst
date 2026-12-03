@@ -1,3 +1,26 @@
+0.71.1 (2026-??-??)
+-------------------
+
+*	Creating a parameter without a type (e.g.
+	``app.add_param("foo", value="bar")``) now determines the type from the
+	value for all types. Before this only worked for values of type ``bool``,
+	``int`` and ``float``; for all other values the type stayed ``None``.
+
+*	``add_param()`` of :class:`App`, :class:`AppGroup` and :class:`Control`
+	now raises a :exc:`ValueError` when neither a type nor a value is passed
+	(as ``add_param()`` and ``append_param()`` of parameters of type ``dict``
+	and ``list`` already did).
+
+*	Fixed :meth:`AppGroup.add_param`, which always failed with a
+	:exc:`TypeError`.
+
+*	Parameters of type ``json`` and ``code`` can be created and changed now:
+	setting a string as the value of such a parameter keeps the type (before
+	it changed the type to ``string``), and saving the parameter via the
+	:class:`DBHandler` saves the value (before the value wasn't passed to the
+	database).
+
+
 0.71.0 (2026-12-01)
 -------------------
 
