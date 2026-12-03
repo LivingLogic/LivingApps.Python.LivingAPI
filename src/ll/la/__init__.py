@@ -3821,8 +3821,12 @@ class App(CustomAttributes, WithParams, WithAttachments, WithTranslations):
 
 		If ``user`` is not :const:`None` (it must be the current user then) the
 		parameter is specific to this user (see :attr:`params`).
+
+		If ``type`` is :const:`None` the type is determined by ``value``.
 		"""
 
+		if type is None and value is None:
+			raise ValueError("one of type or value must not be None")
 		if user is not None:
 			self._check_user_param_user(user)
 		param = MutableAppParameter(owner=self, type=type, identifier=identifier, description=description, value=value, user=user)
@@ -4993,8 +4997,19 @@ class AppGroup(CustomAttributes, WithParams, WithAttachments, WithTranslations):
 		return self._params
 
 	def add_param(self, identifier, *, type=None, description=None, value=None) -> AppParameter:
-		param = MutableAppParameter(appgroup=self, type=type, identifier=identifier, description=description, value=value)
-		self.params[param.identifier] = param
+		"""
+		Create a new parameter for this app group (it must be saved afterwards).
+
+		If ``type`` is :const:`None` the type is determined by ``value``.
+		"""
+
+		if type is None and value is None:
+			raise ValueError("one of type or value must not be None")
+		param = MutableAppParameter(owner=self, type=type, identifier=identifier, description=description, value=value)
+		if self.ownparams is None:
+			self._ownparams = attrdict()
+			self._params = None
+		self.ownparams[param.identifier] = param
 		return param
 
 	def _ownparams_fetch(self):
@@ -6451,8 +6466,12 @@ class Control(CustomAttributes, WithTranslations):
 
 		If ``user`` is not :const:`None` (it must be the current user then) the
 		parameter is specific to this user (see :attr:`params`).
+
+		If ``type`` is :const:`None` the type is determined by ``value``.
 		"""
 
+		if type is None and value is None:
+			raise ValueError("one of type or value must not be None")
 		if user is not None:
 			self.app._check_user_param_user(user)
 		param = MutableAppParameter(owner=self, type=type, identifier=identifier, description=description, value=value, user=user)
@@ -12063,6 +12082,9 @@ class AppParameter(CustomAttributes):
 		LIST = "list"
 		DICT = "dict"
 
+	# The types whose values are strings
+	_string_types = {Type.STRING, Type.HTML, Type.JSON, Type.CODE}
+
 	id = Attr(str, get=True, set=True, repr=True, ul4get=True)
 	owner = Attr(App | AppGroup | Control, get=True, set=True, ul4get=True, ul4onget=True, ul4onset=True)
 	parent = Attr(lambda: AppParameter, get=True, set=True, ul4get=True, ul4onget=True, ul4onset=True)
@@ -12247,6 +12269,10 @@ class MutableAppParameter(AppParameter):
 			if value is not None:
 				self.value = value
 		elif value is not None:
+			# The constructor of the base class has already stored the value, so
+			# the setter would find "no change" for most types and wouldn't
+			# determine the type
+			self.__dict__["value"] = None
 			self.value = value
 
 	def ul4onload_end(self, decoder:ul4on.Decoder) -> None:
@@ -12299,7 +12325,7 @@ class MutableAppParameter(AppParameter):
 				elif type is self.Type.NUMBER:
 					if not isinstance(self.value, (int, float)):
 						self.value = None
-				elif type is self.Type.STRING or type is self.Type.HTML:
+				elif type in self._string_types:
 					if not isinstance(self.value, str):
 						self.value = None
 				elif type is self.Type.COLOR:
@@ -12364,7 +12390,7 @@ class MutableAppParameter(AppParameter):
 		elif isinstance(value, str):
 			if oldvalue != value:
 				self.__dict__["value"] = value
-				if self.type is not self.Type.HTML:
+				if self.type not in self._string_types:
 					self.__dict__["type"] = self.Type.STRING
 				self._dirty = True
 		elif isinstance(value, color.Color):

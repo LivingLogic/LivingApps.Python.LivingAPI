@@ -1574,6 +1574,8 @@ class DBHandler(Handler):
 			p_ap_value_datetime = None
 			p_ap_value_str = None
 			p_ap_value_html = None
+			p_ap_value_json = None
+			p_ap_value_code = None
 			p_ap_value_other = None
 			p_upl_id = None
 			p_tpl_uuid_value = None
@@ -1590,6 +1592,10 @@ class DBHandler(Handler):
 					p_ap_value_str = parameter.value
 				elif parameter.type is parameter.Type.HTML:
 					p_ap_value_html = parameter.value
+				elif parameter.type is parameter.Type.JSON:
+					p_ap_value_json = parameter.value
+				elif parameter.type is parameter.Type.CODE:
+					p_ap_value_code = parameter.value
 				elif parameter.type is parameter.Type.COLOR:
 					p_ap_value_other = f"#{parameter.value.r():02x}{parameter.value.g():02x}{parameter.value.b():02x}{parameter.value.a():02x}"
 				elif parameter.type is parameter.Type.DATE:
@@ -1637,6 +1643,8 @@ class DBHandler(Handler):
 					p_ap_value_datetime=p_ap_value_datetime,
 					p_ap_value_str=p_ap_value_str,
 					p_ap_value_html=p_ap_value_html,
+					p_ap_value_json=p_ap_value_json,
+					p_ap_value_code=p_ap_value_code,
 					p_ap_value_other=p_ap_value_other,
 					p_upl_id=p_upl_id,
 					p_tpl_uuid_value=p_tpl_uuid_value,
